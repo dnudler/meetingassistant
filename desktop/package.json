@@ -1,0 +1,13 @@
+{
+  "name": "meeting-assistant",
+  "version": "0.1.0",
+  "description": "Asistente de reuniones con transcripción local y respuestas basadas en documentos por cliente",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}

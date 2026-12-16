@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src http://127.0.0.1:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Meeting Assistant</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ============================== sidebar -->
+    <aside id="sidebar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Meeting Assistant</span>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>Clientes</span>
+          <button class="icon-btn" id="btn-new-client" title="Nuevo cliente">＋</button>
+        </div>
+        <ul id="client-list"></ul>
+      </div>
+      <div class="sidebar-footer">
+        <button class="nav-btn" id="nav-global">Documentos generales</button>
+        <button class="nav-btn" id="nav-settings">Configuración</button>
+        <div id="backend-status" class="muted small">Conectando…</div>
+      </div>
+    </aside>
+
+    <!-- ============================== main -->
+    <main id="main">
+      <!-- vacío -->
+      <section id="view-empty" class="view">
+        <div class="empty-state">
+          <h1>Bienvenido</h1>
+          <p>Creá un cliente y vinculá la carpeta con sus documentos (PDF, Word, PowerPoint, Excel, CSV, texto).</p>
+          <p>Durante la reunión, la app transcribe lo que se dice y te sugiere respuestas basadas en esos documentos.</p>
+          <button class="primary" id="btn-empty-new">Crear el primer cliente</button>
+        </div>
+      </section>
+
+      <!-- cliente -->
+      <section id="view-client" class="view hidden">
+        <header class="client-header">
+          <h2 id="client-name"></h2>
+          <nav class="tabs">
+            <button class="tab active" data-tab="live">Reunión</button>
+            <button class="tab" data-tab="docs">Documentos</button>
+            <button class="tab" data-tab="history">Reuniones</button>
+            <button class="tab" data-tab="profile">Perfil</button>
+          </nav>
+        </header>
+
+        <!-- ---------- reunión en vivo -->
+        <div class="tab-panel" id="tab-live">
+          <div class="live-bar">
+            <select id="meeting-plan" title="Elegí una reunión preparada o hacé una reunión rápida"></select>
+            <input id="meeting-title" placeholder="Título de la reunión (opcional)" />
+            <div id="live-title" class="hidden"></div>
+            <button class="primary" id="btn-start">● Iniciar reunión</button>
+            <button class="danger hidden" id="btn-stop">■ Terminar</button>
+            <div class="mode-switch" title="Manual: pedís respuesta con el atajo. Auto: responde cuando detecta una pregunta.">
+              <button data-mode="manual" class="active">Manual</button>
+              <button data-mode="auto">Auto</button>
+            </div>
+            <div class="meters">
+              <div class="meter" title="Ellos (audio del sistema)"><span>Ellos</span><i id="lvl-them"></i></div>
+              <div class="meter" title="Yo (micrófono)"><span>Yo</span><i id="lvl-me"></i></div>
+            </div>
+            <button class="icon-btn" id="btn-compact" title="Modo compacto (overlay)">⇲</button>
+          </div>
+
+          <details id="live-agenda" class="hidden">
+            <summary>Agenda e instrucciones para la IA <span id="live-instr-flag" class="badge planned hidden">con instrucciones</span></summary>
+            <div class="sug-body" id="live-agenda-text"></div>
+            <div class="row live-instr">
+              <textarea id="live-instructions" rows="2" placeholder="Instrucciones para la IA en esta reunión (ej.: respondé en inglés, no menciones precios, máximo 2 oraciones)…"></textarea>
+              <button id="btn-live-instr">Aplicar</button>
+            </div>
+          </details>
+
+          <div class="live-grid">
+            <div class="panel" id="panel-transcript">
+              <div class="panel-title">Transcripción <span id="live-status" class="muted small"></span></div>
+              <div id="transcript" class="scroll"></div>
+            </div>
+            <div class="panel" id="panel-suggestions">
+              <div class="panel-title">Respuestas sugeridas <span class="muted small" id="hotkey-hint"></span></div>
+              <div id="suggestions" class="scroll"></div>
+            </div>
+          </div>
+
+          <form id="ask-form" class="ask-bar">
+            <input id="ask-input" placeholder="Escribí una pregunta (vacío = lo último que te preguntaron)" />
+            <button class="primary" type="submit">Responder ahora</button>
+          </form>
+        </div>
+
+        <!-- ---------- documentos -->
+        <div class="tab-panel hidden" id="tab-docs">
+          <div class="row">
+            <div class="grow">
+              <div class="muted small">Carpeta vinculada</div>
+              <div id="docs-folder" class="mono"></div>
+            </div>
+            <button id="btn-docs-open">Abrir carpeta</button>
+            <button id="btn-docs-reindex">Re-indexar</button>
+          </div>
+          <div id="docs-status" class="muted small"></div>
+          <div class="search-box">
+            <input id="docs-search" placeholder="Probar búsqueda en los documentos de este cliente…" />
+          </div>
+          <div id="docs-search-results"></div>
+          <table class="docs-table">
+            <thead><tr><th>Archivo</th><th>Estado</th><th>Fragmentos</th></tr></thead>
+            <tbody id="docs-body"></tbody>
+          </table>
+        </div>
+
+        <!-- ---------- historial -->
+        <div class="tab-panel hidden" id="tab-history">
+          <div class="history-grid">
+            <div class="meeting-col">
+              <button class="primary" id="btn-plan">＋ Preparar reunión</button>
+              <ul id="meeting-list" class="scroll"></ul>
+            </div>
+            <div id="meeting-detail" class="scroll"><p class="muted">Elegí una reunión.</p></div>
+          </div>
+        </div>
+
+        <!-- ---------- perfil -->
+        <div class="tab-panel hidden" id="tab-profile">
+          <form id="profile-form" class="form">
+            <label>Nombre<input name="name" required /></label>
+            <label>Carpeta de documentos
+              <div class="row"><input name="folder" class="grow" /><button type="button" data-pick="folder">Elegir…</button></div>
+            </label>
+            <label>Idioma de las reuniones
+              <select name="language">
+                <option value="auto">Automático (español / inglés)</option>
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+              </select>
+            </label>
+            <label>Notas e instrucciones para la IA
+              <textarea name="notes" rows="10" placeholder="Ej.: Soy el líder técnico de la propuesta. Tono formal. No comprometer fechas sin consultar. Glosario: ..."></textarea>
+            </label>
+            <div class="row">
+              <button class="primary" type="submit">Guardar</button>
+              <span class="grow"></span>
+              <button class="danger" type="button" id="btn-delete-client">Eliminar cliente</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- documentos generales -->
+      <section id="view-global" class="view hidden">
+        <header class="client-header"><h2>Documentos generales</h2></header>
+        <p class="muted">Se usan con todos los clientes: tu CV, información de tu empresa, servicios, casos de éxito, etc.</p>
+        <div class="row">
+          <input id="global-folder" class="grow" placeholder="Carpeta de documentos generales" />
+          <button id="btn-global-pick">Elegir…</button>
+          <button id="btn-global-save" class="primary">Guardar</button>
+          <button id="btn-global-reindex">Re-indexar</button>
+        </div>
+        <div id="global-status" class="muted small"></div>
+        <table class="docs-table">
+          <thead><tr><th>Archivo</th><th>Estado</th><th>Fragmentos</th></tr></thead>
+          <tbody id="global-body"></tbody>
+        </table>
+      </section>
+
+      <!-- configuración -->
+      <section id="view-settings" class="view hidden">
+        <header class="client-header"><h2>Configuración</h2></header>
+        <form id="settings-form" class="form">
+          <fieldset>
+            <legend>Audio</legend>
+            <label class="check"><input type="checkbox" name="capture_system" /> Capturar audio del sistema (lo que dicen los demás)</label>
+            <label>Dispositivo de salida a escuchar<select name="loopback_device"></select></label>
+            <label class="check"><input type="checkbox" name="capture_mic" /> Capturar micrófono (lo que decís vos)</label>
+            <label>Micrófono<select name="mic_device"></select></label>
+            <p class="muted small">Con parlantes, el micrófono puede captar a los demás; la app descarta ese eco, pero con auriculares funciona mejor.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Transcripción (local)</legend>
+            <label>Modelo Whisper
+              <select name="whisper_model">
+                <option value="large-v3-turbo">large-v3-turbo (recomendado con GPU)</option>
+                <option value="large-v3">large-v3 (más preciso, más lento)</option>
+                <option value="medium">medium</option>
+                <option value="small">small (para CPU)</option>
+                <option value="base">base (muy rápido, menos preciso)</option>
+              </select>
+            </label>
+            <label>Dispositivo
+              <select name="whisper_device">
+                <option value="auto">Automático (GPU si hay)</option>
+                <option value="cuda">GPU NVIDIA (CUDA)</option>
+                <option value="cpu">CPU</option>
+              </select>
+            </label>
+            <label>Idioma por defecto
+              <select name="transcription_language">
+                <option value="auto">Automático (español / inglés)</option>
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>IA (Claude)</legend>
+            <label>Modelo
+              <select name="claude_model">
+                <option value="claude-opus-5-5">Claude Opus 5.5 (mejor calidad)</option>
+                <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (equilibrado)</option>
+                <option value="claude-haiku-5-5">Claude Haiku 5.5 (más rápido y económico)</option>
+              </select>
+            </label>
+            <label>Profundidad de las respuestas en vivo
+              <select name="answer_effort">
+                <option value="low">Baja (más rápido)</option>
+                <option value="medium">Media</option>
+                <option value="high">Alta (más lento)</option>
+              </select>
+            </label>
+            <label>Idioma de las respuestas
+              <select name="answer_language">
+                <option value="auto">El de la pregunta</option>
+                <option value="es">Siempre español</option>
+                <option value="en">Siempre inglés</option>
+              </select>
+            </label>
+            <div id="api-key-status" class="small"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Respuestas y atajos</legend>
+            <label>Modo por defecto
+              <select name="trigger_mode">
+                <option value="manual">Manual (con atajo)</option>
+                <option value="auto">Automático (al detectar una pregunta)</option>
+              </select>
+            </label>
+            <label>Atajo: responder ahora<input name="hotkey_answer" /></label>
+            <label>Atajo: cambiar Manual/Auto<input name="hotkey_toggle_mode" /></label>
+            <label>Atajo: mostrar/ocultar ventana<input name="hotkey_toggle_window" /></label>
+            <p class="muted small">Formato Electron, p. ej. <span class="mono">CommandOrControl+Shift+Space</span>, <span class="mono">Alt+Q</span>.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Ventana</legend>
+            <label class="check"><input type="checkbox" name="hide_from_screen_share" /> Ocultar la ventana al compartir pantalla</label>
+            <label class="check"><input type="checkbox" name="hide_from_taskbar" /> Ocultar de la barra de tareas (se muestra y oculta con el atajo de abajo)</label>
+            <label class="check"><input type="checkbox" name="always_on_top" /> Siempre visible encima de otras ventanas</label>
+            <label>Opacidad <input type="range" name="window_opacity" min="0.4" max="1" step="0.05" /></label>
+          </fieldset>
+          <div class="row"><button class="primary" type="submit">Guardar configuración</button><span id="settings-saved" class="muted small"></span></div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- modal nuevo cliente -->
+  <dialog id="dlg-client">
+    <form method="dialog" id="new-client-form" class="form">
+      <h3>Nuevo cliente</h3>
+      <label>Nombre<input name="name" required /></label>
+      <label>Carpeta de documentos
+        <div class="row"><input name="folder" class="grow" /><button type="button" data-pick="folder">Elegir…</button></div>
+      </label>
+      <label>Idioma de las reuniones
+        <select name="language">
+          <option value="auto">Automático (español / inglés)</option>
+          <option value="es">Español</option>
+          <option value="en">Inglés</option>
+        </select>
+      </label>
+      <label>Notas e instrucciones para la IA<textarea name="notes" rows="5"></textarea></label>
+      <div class="row"><span class="grow"></span><button value="cancel" formnovalidate>Cancelar</button><button class="primary" value="ok">Crear</button></div>
+    </form>
+  </dialog>
+
+  <!-- confirmación dentro de la ventana (protegida al compartir pantalla, a diferencia de confirm()) -->
+  <dialog id="dlg-confirm">
+    <form method="dialog" class="form">
+      <p id="dlg-confirm-msg"></p>
+      <div class="row"><span class="grow"></span><button value="cancel">Cancelar</button><button class="danger" value="ok">Eliminar</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

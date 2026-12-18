@@ -6,7 +6,9 @@ const state = {
   api: 'http://127.0.0.1:8765',
   clients: [],
   clientId: null,
-  meeting: { active: false, client: null, mode: 'manual' },
+  meeting: { active: false, client: null, mode: 'manual', kind: 'standard' },
+  guide: [], // discovery: [{n, topic, text, status, note}]
+  context: [], // discovery: lo aprendido en la reunión
   settings: null,
   suggestions: new Map(), // id -> {el, text, sources}
   selectedMeetingId: null,
@@ -133,7 +135,18 @@ function handleEvent(ev) {
       break;
     case 'mode':
       setModeUi(ev.mode);
-      toast(ev.mode === 'auto' ? 'Modo automático: respondo al detectar preguntas' : 'Modo manual: usá el atajo para pedir respuesta');
+      if (state.meeting.kind === 'discovery')
+        toast(ev.mode === 'auto' ? 'Modo automático: te sugiero la próxima pregunta cuando el cliente termina de hablar' : 'Modo manual: usá el atajo para pedir la próxima pregunta');
+      else toast(ev.mode === 'auto' ? 'Modo automático: respondo al detectar preguntas' : 'Modo manual: usá el atajo para pedir respuesta');
+      break;
+    case 'guide_added':
+      if (ev.meeting_id === state.meeting.meetingId) {
+        if (document.activeElement !== $('#live-questions')) $('#live-questions').value = ev.text;
+        toast(`Agregué ${ev.questions.length === 1 ? 'una pregunta' : ev.questions.length + ' preguntas'} a la guía según lo que se habló.`);
+      }
+      break;
+    case 'coverage':
+      if (ev.meeting_id === state.meeting.meetingId) renderGuide(ev.items, ev.state === 'working', ev.context);
       break;
     case 'suggestion_start':
       startSuggestion(ev);
@@ -287,7 +300,9 @@ $('#btn-delete-client').onclick = async () => {
 
 // ------------------------------------------------------------------ meeting
 function applyMeetingState(s) {
-  state.meeting = { active: !!s.active, client: s.client || null, mode: s.mode || state.meeting.mode, meetingId: s.meeting_id || null, title: s.title || '' };
+  state.meeting = { active: !!s.active, client: s.client || null, mode: s.mode || state.meeting.mode, meetingId: s.meeting_id || null, title: s.title || '', kind: s.active ? s.kind || 'standard' : 'standard' };
+  applyKindUi();
+  if (state.meeting.kind === 'discovery') api('GET', '/api/meeting/coverage').then((c) => renderGuide(c.items, false, c.context)).catch(() => {});
   showLiveAgenda(state.meeting.active ? state.meeting.meetingId : null);
   setModeUi(state.meeting.mode);
   updateLiveControls();
@@ -306,6 +321,8 @@ function updateLiveControls() {
   planSel.classList.toggle('hidden', here);
   planSel.disabled = m.active;
   $('#meeting-title').classList.toggle('hidden', here || !!planSel.value);
+  $('#meeting-kind').classList.toggle('hidden', here || !!planSel.value);
+  $('#meeting-kind').disabled = m.active;
   $('#meeting-title').disabled = m.active;
   $('#live-title').classList.toggle('hidden', !here);
   $('#live-title').textContent = here ? `● ${m.title || 'Reunión en curso'}` : '';
@@ -327,6 +344,7 @@ async function startMeeting(plannedId) {
       client_id: state.clientId,
       title: plannedId ? '' : $('#meeting-title').value,
       meeting_id: plannedId || null,
+      kind: plannedId ? 'standard' : $('#meeting-kind').value,
     });
   } catch (e) {
     toast(e.message, true);
@@ -366,8 +384,9 @@ function addSegment(s) {
 function startSuggestion(ev) {
   const box = $('#suggestions');
   const el = document.createElement('div');
-  el.className = 'sug streaming';
-  el.innerHTML = `<div class="sug-head"><span>${ev.auto ? 'Automática' : 'A pedido'} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span class="state">pensando…</span></div>
+  el.className = `sug streaming${ev.kind === 'question' ? ' question' : ''}`;
+  const what = ev.kind === 'question' ? 'Pregunta sugerida · ' : '';
+  el.innerHTML = `<div class="sug-head"><span>${what}${ev.auto ? 'Automática' : 'A pedido'} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span class="state">pensando…</span></div>
     <div class="sug-body"></div><div class="sources hidden"></div>`;
   box.prepend(el);
   box.scrollTop = 0;
@@ -420,6 +439,7 @@ async function askQuestion(question) {
 $('#ask-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = $('#ask-input').value.trim();
+  if (state.meeting.kind === 'discovery' && state.meeting.active && !q) return nextQuestion();
   if (!state.meeting.active && !q) {
     toast('Sin reunión activa, escribí la pregunta que querés probar.', true);
     return;
@@ -427,6 +447,102 @@ $('#ask-form').addEventListener('submit', (e) => {
   $('#ask-input').value = '';
   askQuestion(q);
 });
+
+// --------------------------------------------------------------- discovery
+// En discovery la UI cambia: guía de preguntas con su estado y sugerencias de qué preguntar
+function applyKindUi() {
+  const disc = state.meeting.active && state.meeting.kind === 'discovery';
+  document.body.classList.toggle('discovery', disc);
+  $('#suggestions-title').textContent = disc ? 'Preguntas sugeridas' : 'Respuestas sugeridas';
+  $('#ask-input').placeholder = disc
+    ? 'Tema sobre el que querés preguntar (vacío = la mejor próxima pregunta) · o una pregunta que te hicieron'
+    : 'Escribí una pregunta (vacío = lo último que te preguntaron)';
+  $('#btn-answer').textContent = disc ? 'Responder' : 'Responder ahora';
+  $('#btn-answer').classList.toggle('primary', !disc);
+  if (!disc) renderGuide([], false, []);
+  updateHotkeyHint();
+}
+
+const GUIDE_ICON = { pending: '', partial: '◐', covered: '✓' };
+const GUIDE_NEXT = { pending: 'covered', partial: 'covered', covered: 'pending' };
+
+function renderGuide(items, working = false, context = state.context) {
+  state.guide = items || [];
+  state.context = context || [];
+  const box = $('#guide');
+  // "Lo que sabemos": lo aprendido en la reunión; clave cuando se llega sin contexto
+  const known = state.context.length
+    ? `<details class="known" ${state.knownOpen !== false ? 'open' : ''}><summary>Lo que sabemos hasta ahora (${state.context.length})</summary><ul>${state.context.map((k) => `<li>${esc(k)}</li>`).join('')}</ul></details>`
+    : '';
+  const done = state.guide.filter((i) => i.status === 'covered').length;
+  const partial = state.guide.filter((i) => i.status === 'partial').length;
+  $('#guide-progress').textContent = state.guide.length
+    ? `${done}/${state.guide.length} respondidas${partial ? ` · ${partial} parciales` : ''}${working ? ' · revisando…' : ''}`
+    : '';
+  $('#guide-progress').classList.toggle('guide-working', working);
+  if (!state.guide.length) {
+    box.innerHTML = known + '<p class="muted small">Sin guía de preguntas: te sugiero preguntas igual (empezando por orientarte) y acá voy anotando lo que se aprende. Podés escribir una guía en "Agenda e instrucciones".</p>';
+    bindKnown(box);
+    return;
+  }
+  let topic = null;
+  const html = [];
+  for (const it of state.guide) {
+    if (it.topic !== topic) {
+      topic = it.topic;
+      if (topic) html.push(`<div class="guide-topic${topic === 'Surgidas en la reunión' ? ' emergent' : ''}">${topic === 'Surgidas en la reunión' ? '✨ ' : ''}${esc(topic)}</div>`);
+    }
+    html.push(`<div class="guide-item ${it.status}">
+      <button class="st" data-n="${it.n}" title="${it.status === 'covered' ? 'Marcar como pendiente' : 'Marcar como respondida'}">${GUIDE_ICON[it.status] || ''}</button>
+      <div><span class="q">${esc(it.text)}</span>${it.note ? `<span class="note">${esc(it.note)}</span>` : ''}</div>
+      <button class="ask" data-ask="${it.n}" title="Sugerir cómo preguntar esto ahora">Preguntar</button>
+    </div>`);
+  }
+  box.innerHTML = known + html.join('');
+  bindKnown(box);
+  $$('.st', box).forEach((b) => {
+    b.onclick = () => {
+      const it = state.guide.find((x) => x.n === Number(b.dataset.n));
+      api('POST', '/api/meeting/coverage', { n: it.n, status: GUIDE_NEXT[it.status] }).catch((e) => toast(e.message, true));
+    };
+  });
+  $$('.ask', box).forEach((b) => {
+    b.onclick = () => {
+      const it = state.guide.find((x) => x.n === Number(b.dataset.ask));
+      nextQuestion(it.text);
+    };
+  });
+}
+
+function bindKnown(box) {
+  const d = $('details.known', box);
+  if (d) d.addEventListener('toggle', () => (state.knownOpen = d.open));
+}
+
+async function nextQuestion(focus) {
+  try {
+    await api('POST', '/api/next-question', { focus: focus || null });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+$('#btn-next-q').onclick = () => {
+  const q = $('#ask-input').value.trim();
+  $('#ask-input').value = '';
+  nextQuestion(q);
+};
+$('#btn-guide-refresh').onclick = () => api('POST', '/api/meeting/coverage/refresh').catch((e) => toast(e.message, true));
+$('#btn-guide-toggle').onclick = () => $('#guide').classList.toggle('hide-covered');
+$('#btn-live-questions').onclick = async () => {
+  if (!state.meeting.meetingId) return;
+  try {
+    await api('PUT', `/api/meetings/${state.meeting.meetingId}`, { questions: $('#live-questions').value });
+    toast('Guía actualizada.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
 
 // Modo compacto (overlay)
 let compact = false;
@@ -536,7 +652,8 @@ async function loadHistory() {
     if (m.status === 'planned') sub = `preparada el ${fmtDate(m.started_at)}`;
     else if (m.status === 'live') sub = `${fmtDate(m.started_at)} · en curso`;
     else sub = `${fmtDate(m.started_at)} · ${m.segment_count} frases${m.summary ? '' : ' · sin resumen'}`;
-    const badge = m.status === 'planned' ? '<span class="badge planned">Preparada</span>' : m.status === 'live' ? '<span class="badge live">En curso</span>' : '';
+    let badge = m.status === 'planned' ? '<span class="badge planned">Preparada</span>' : m.status === 'live' ? '<span class="badge live">En curso</span>' : '';
+    if (m.kind === 'discovery') badge += '<span class="badge discovery">Discovery</span>';
     li.innerHTML = `<div>${esc(meetingLabel(m))}${badge}</div><div class="muted small">${sub}</div>`;
     li.onclick = () => {
       state.selectedMeetingId = m.id;
@@ -560,15 +677,18 @@ async function showMeeting(id) {
     .join('');
   const agenda = m.agenda?.trim() ? `<details><summary>Objetivo y agenda</summary><div class="sug-body">${md(m.agenda)}</div></details>` : '';
   const instr = m.instructions?.trim() ? `<details><summary>Instrucciones para la IA</summary><div class="sug-body">${md(m.instructions)}</div></details>` : '';
+  const guide = m.kind === 'discovery' && m.questions?.trim()
+    ? `<details><summary>Guía de preguntas</summary>${guideSummaryHtml(m)}</details>`
+    : '';
   const docs = m.documents?.length ? `<details><summary>Archivos de la reunión (${m.documents.length})</summary>${m.documents.map((d) => `<div class="small">${esc(basename(d.path))}</div>`).join('')}</details>` : '';
   box.innerHTML = `
     <div class="row"><h3 class="grow">${esc(meetingLabel(m))} <span class="muted small">${fmtDate(m.started_at)}</span></h3>
       <button id="btn-resum" ${m.status === 'live' ? 'disabled' : ''}>${m.summary ? 'Regenerar resumen' : 'Generar resumen'}</button>
       <button class="danger" id="btn-del-meeting" ${m.status === 'live' ? 'disabled' : ''}>Eliminar</button></div>
     <div class="sug-body">${m.summary ? md(m.summary) : `<p class="muted">${m.status === 'live' ? 'Reunión en curso.' : 'Sin resumen todavía.'}</p>`}</div>
-    ${agenda}${instr}${docs}
+    ${agenda}${guide}${instr}${docs}
     <details><summary>Transcripción (${m.segments.length} frases)</summary>${transcript}</details>
-    <details><summary>Respuestas sugeridas (${m.suggestions.length})</summary>${sugs}</details>`;
+    <details><summary>${m.kind === 'discovery' ? 'Sugerencias' : 'Respuestas sugeridas'} (${m.suggestions.length})</summary>${sugs}</details>`;
   $('#btn-resum').onclick = async () => {
     $('#btn-resum').disabled = true;
     $('#btn-resum').textContent = 'Generando…';
@@ -576,6 +696,29 @@ async function showMeeting(id) {
     showMeeting(id);
   };
   $('#btn-del-meeting').onclick = () => deleteMeeting(id);
+}
+
+// Guía de una reunión ya hecha, con el estado final de cada pregunta
+function guideSummaryHtml(m) {
+  let cov = {};
+  try {
+    let saved = JSON.parse(m.coverage || '[]');
+    if (Array.isArray(saved)) saved = { items: saved };
+    for (const c of saved.items || []) cov[c.n] = c;
+  } catch {}
+  let n = 0;
+  return m.questions
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      if (l.startsWith('#')) return `<div class="guide-topic">${esc(l.replace(/^#+\s*/, ''))}</div>`;
+      const text = l.replace(/^(?:[-*•·]|\d+[.)]|\[\s?\])\s*/, '');
+      if (text.endsWith(':') && !text.includes('?') && text === l) return `<div class="guide-topic">${esc(text.slice(0, -1))}</div>`;
+      const c = cov[++n] || { status: 'pending' };
+      return `<div class="guide-item ${c.status}"><span class="st">${GUIDE_ICON[c.status] || ''}</span><div><span class="q">${esc(text)}</span>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}</div></div>`;
+    })
+    .join('');
 }
 
 async function deleteMeeting(id) {
@@ -592,9 +735,22 @@ function showPlanEditor(m) {
   box.innerHTML = `
     <form id="plan-form" class="form plan-form">
       <div class="row"><h3 class="grow">Preparar reunión <span class="badge planned">Preparada</span></h3></div>
-      <label>Título<input name="title" placeholder="Ej.: Kickoff del piloto" /></label>
-      <label>Objetivo y agenda <span class="muted">(contexto: de qué se trata)</span>
+      <div class="row">
+        <label class="grow">Título<input name="title" placeholder="Ej.: Kickoff del piloto" /></label>
+        <label>Tipo
+          <select name="kind">
+            <option value="standard">Normal (me preguntan: sugiere respuestas)</option>
+            <option value="discovery">Discovery (yo pregunto: sugiere preguntas)</option>
+          </select>
+        </label>
+      </div>
+      <label><span id="plan-agenda-label">Objetivo y agenda <span class="muted">(contexto: de qué se trata)</span></span>
         <textarea name="agenda" rows="7" placeholder="Objetivo: qué querés lograr en esta reunión.&#10;1. Tema&#10;2. Tema&#10;Participantes, preguntas que esperás…"></textarea>
+      </label>
+      <label class="plan-questions">
+        <span class="row">Guía de preguntas <span class="muted grow">(una por línea; "# Tema" para agrupar. Durante la reunión se marca sola qué ya respondieron)</span>
+          <button type="button" id="btn-plan-guide">✨ Generar con IA</button></span>
+        <textarea name="questions" rows="12" placeholder="# Situación actual&#10;- ¿Cómo resuelven hoy …?&#10;- ¿Qué herramientas usan?&#10;# Problemas&#10;- ¿Qué es lo que más les duele de …?&#10;- ¿Cuánto les cuesta hoy (tiempo, plata)?&#10;# Decisión&#10;- ¿Quién más participa de la decisión?"></textarea>
       </label>
       <label>Instrucciones para la IA en esta reunión <span class="muted">(órdenes: tienen prioridad sobre las del cliente)</span>
         <textarea name="instructions" rows="4" placeholder="Ej.:&#10;- Respondé siempre en inglés, aunque me pregunten en español.&#10;- No menciones precios: si preguntan, decí que lo enviamos por mail.&#10;- Respuestas de máximo 2 oraciones.&#10;- Remarcá que el piloto es sin costo."></textarea>
@@ -616,6 +772,17 @@ function showPlanEditor(m) {
   f.elements.title.value = m.title;
   f.elements.agenda.value = m.agenda;
   f.elements.instructions.value = m.instructions || '';
+  f.elements.kind.value = m.kind || 'standard';
+  f.elements.questions.value = m.questions || '';
+  const syncKind = () => {
+    const disc = f.elements.kind.value === 'discovery';
+    $('.plan-questions', f).classList.toggle('hidden', !disc);
+    $('#plan-agenda-label').innerHTML = disc
+      ? 'Objetivo del discovery <span class="muted">(qué necesitás entender y para qué; contexto que ya tenés)</span>'
+      : 'Objetivo y agenda <span class="muted">(contexto: de qué se trata)</span>';
+  };
+  f.elements.kind.onchange = syncKind;
+  syncKind();
   renderPlanDocs(m.id, m.documents);
   if (!m.title) f.elements.title.focus();
 
@@ -624,7 +791,29 @@ function showPlanEditor(m) {
       title: f.elements.title.value,
       agenda: f.elements.agenda.value,
       instructions: f.elements.instructions.value,
+      kind: f.elements.kind.value,
+      questions: f.elements.questions.value,
     });
+  $('#btn-plan-guide').onclick = async () => {
+    const b = $('#btn-plan-guide');
+    if (!f.elements.agenda.value.trim() && !f.elements.title.value.trim()) {
+      toast('Escribí primero el objetivo del discovery (o al menos un título).', true);
+      return;
+    }
+    b.disabled = true;
+    b.textContent = 'Generando…';
+    try {
+      await save();
+      const r = await api('POST', `/api/meetings/${m.id}/question-guide`);
+      f.elements.questions.value = r.questions;
+      await save();
+      toast('Guía generada: revisala y ajustala a tu gusto.');
+    } catch (e) {
+      toast(e.message, true);
+    }
+    b.disabled = false;
+    b.textContent = '✨ Generar con IA';
+  };
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     await save().catch((err) => toast(err.message, true));
@@ -689,8 +878,10 @@ async function showLiveAgenda(meetingId) {
   if (!m) return box.classList.add('hidden');
   $('#live-agenda-text').innerHTML = m.agenda?.trim() ? md(m.agenda) : '';
   $('#live-instructions').value = m.instructions || '';
+  $('#live-questions').value = m.questions || '';
   $('#live-instr-flag').classList.toggle('hidden', !m.instructions?.trim());
-  box.open = !!m.agenda?.trim() || !!m.instructions?.trim();
+  // en discovery la guía ya se ve en su panel: el detalle arranca cerrado
+  box.open = m.kind !== 'discovery' && (!!m.agenda?.trim() || !!m.instructions?.trim());
   box.classList.remove('hidden');
 }
 
@@ -760,7 +951,7 @@ $('#settings-form').addEventListener('submit', async (e) => {
 });
 
 function updateHotkeyHint() {
-  const k = state.settings?.hotkeys?.answer;
+  const k = state.settings?.hotkeys?.[state.meeting.kind === 'discovery' ? 'next_question' : 'answer'];
   $('#hotkey-hint').textContent = k ? `· ${k.replace('CommandOrControl', 'Ctrl')}` : '';
 }
 

@@ -13,6 +13,7 @@ try:  # usar el almacén de certificados de Windows (proxies/antivirus que inter
 except Exception:
     pass
 
+import anthropic
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -22,6 +23,7 @@ from .config import DATA_DIR, load_settings, save_settings
 from .db import Database
 from .knowledge import KnowledgeBase
 from .meeting import MeetingManager
+from .meeting import _api_error as api_error
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("api")
@@ -120,18 +122,32 @@ class StartIn(BaseModel):
     client_id: int
     title: str = ""
     meeting_id: int | None = None  # reunión preparada a iniciar
+    kind: str = "standard"         # reunión rápida: standard | discovery
 
 
 class PlanIn(BaseModel):
     title: str = ""
     agenda: str = ""
     instructions: str = ""
+    kind: str = "standard"   # standard | discovery
+    questions: str = ""      # guía de preguntas (discovery)
 
 
 class PlanPatch(BaseModel):
     title: str | None = None
     agenda: str | None = None
     instructions: str | None = None
+    kind: str | None = None
+    questions: str | None = None
+
+
+class NextQuestionIn(BaseModel):
+    focus: str | None = None  # tema sobre el que el usuario quiere preguntar (opcional)
+
+
+class CoverageIn(BaseModel):
+    n: int
+    status: str
 
 
 class FilesIn(BaseModel):
@@ -288,7 +304,7 @@ def plan_meeting(client_id: int, body: PlanIn):
     if not db.get_client(client_id):
         raise HTTPException(404, "Cliente inexistente")
     mid = db.create_meeting(client_id, body.title.strip(), status="planned", agenda=body.agenda,
-                            instructions=body.instructions)
+                            instructions=body.instructions, kind=_kind(body.kind), questions=body.questions)
     return db.get_meeting(mid)
 
 
@@ -297,8 +313,37 @@ def update_meeting(meeting_id: int, body: PlanPatch):
     if not db.get_meeting(meeting_id):
         raise HTTPException(404, "Reunión inexistente")
     db.update_meeting(meeting_id, title=body.title.strip() if body.title is not None else None,
-                      agenda=body.agenda, instructions=body.instructions)
+                      agenda=body.agenda, instructions=body.instructions,
+                      kind=_kind(body.kind) if body.kind is not None else None, questions=body.questions)
+    if meetings.meeting_id == meeting_id and body.questions is not None:
+        meetings.set_questions(body.questions)
     return db.get_meeting(meeting_id)
+
+
+def _kind(kind: str) -> str:
+    return "discovery" if kind == "discovery" else "standard"
+
+
+@app.post("/api/meetings/{meeting_id}/question-guide")
+async def question_guide(meeting_id: int):
+    """Discovery: propone (o completa) la guía de preguntas a partir del objetivo, el cliente y los documentos."""
+    m = db.get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(404, "Reunión inexistente")
+    client = db.get_client(m["client_id"])
+    settings = load_settings()
+    query = " ".join(x for x in (m["title"], m["agenda"]) if x.strip()) or client["name"]
+    hits = await asyncio.to_thread(kb.search, client["id"], query, 8, meeting_id)
+    try:
+        guide = await meetings.assistant.generate_guide(
+            model=settings["claude_model"], effort=settings["summary_effort"], client=client, meeting=m,
+            summaries=db.recent_summaries(client["id"], meeting_id, limit=5), hits=hits,
+        )
+    except anthropic.APIError as exc:
+        raise HTTPException(502, api_error(exc))
+    if not guide:
+        raise HTTPException(502, "El modelo no pudo generar la guía.")
+    return {"questions": guide}
 
 
 @app.post("/api/meetings/{meeting_id}/documents")
@@ -335,7 +380,7 @@ def meeting_state():
 @app.post("/api/meeting/start")
 async def start_meeting(body: StartIn):
     try:
-        return await meetings.start(body.client_id, body.title, body.meeting_id)
+        return await meetings.start(body.client_id, body.title, body.meeting_id, _kind(body.kind))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except RuntimeError as exc:
@@ -350,6 +395,31 @@ async def stop_meeting():
 @app.post("/api/answer")
 async def answer(body: AnswerIn):
     await meetings.answer(question=(body.question or "").strip() or None, client_id=body.client_id)
+    return {"ok": True}
+
+
+@app.post("/api/next-question")
+async def next_question(body: NextQuestionIn | None = None):
+    if meetings.meeting_id is None:
+        raise HTTPException(409, "No hay una reunión en curso")
+    await meetings.next_question(focus=((body.focus if body else None) or "").strip() or None)
+    return {"ok": True}
+
+
+@app.get("/api/meeting/coverage")
+def get_coverage():
+    return {"meeting_id": meetings.meeting_id, "items": meetings.coverage_items(), "context": meetings._context}
+
+
+@app.post("/api/meeting/coverage")
+def set_coverage(body: CoverageIn):
+    meetings.set_coverage(body.n, body.status)
+    return {"items": meetings.coverage_items()}
+
+
+@app.post("/api/meeting/coverage/refresh")
+def refresh_coverage():
+    meetings.refresh_coverage()
     return {"ok": True}
 
 

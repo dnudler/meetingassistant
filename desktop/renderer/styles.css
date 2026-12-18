@@ -94,6 +94,8 @@ textarea { resize: vertical; }
 .panel { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 0; }
 .panel-title { padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 600; display: flex; gap: 10px; align-items: baseline; }
 #transcript, #suggestions { flex: 1; padding: 10px 14px; }
+.right-col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.right-col #panel-suggestions { flex: 1; }
 
 .seg { margin: 0 0 10px; line-height: 1.45; }
 .seg .who { font-size: 11px; font-weight: 600; margin-right: 6px; text-transform: uppercase; letter-spacing: .04em; }
@@ -179,3 +181,33 @@ body.compact #live-title { display: none; }
 .plan-docs { display: flex; flex-direction: column; gap: 6px; }
 .plan-docs .docs-table button { padding: 1px 8px; font-size: 11px; }
 body.compact #meeting-plan, body.compact #live-agenda { display: none; }
+
+/* ------------------------------------------------------------ discovery */
+.discovery-only { display: none !important; }
+body.discovery .discovery-only { display: flex !important; }
+body.discovery button.discovery-only { display: inline-block !important; }
+#panel-guide { flex: 0 1 auto; max-height: 45%; }
+#panel-guide .panel-title { align-items: center; }
+#guide { padding: 6px 14px 10px; font-size: 13px; }
+.guide-topic { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 8px 0 4px; }
+.guide-item { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; line-height: 1.4; }
+.guide-item .st { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 11px; line-height: 18px; text-align: center; background: transparent; }
+.guide-item.pending .st { color: var(--muted); }
+.guide-item.partial .st { color: var(--them); border-color: var(--them); }
+.guide-item.covered .st { color: var(--me); border-color: var(--me); }
+.guide-item.covered .q { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(138,144,162,.5); }
+.guide-item .note { display: block; color: var(--muted); font-size: 12px; }
+.guide-item.partial .note { color: var(--them); }
+.guide-item .ask { margin-left: auto; flex: none; font-size: 11px; padding: 0 7px; opacity: 0; }
+.guide-item:hover .ask { opacity: 1; }
+#guide.hide-covered .guide-item.covered { display: none; }
+.guide-working { animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .4; } }
+.sug.question { border-left: 3px solid var(--me); }
+.badge.discovery { background: rgba(89, 195, 164, .15); color: var(--me); }
+body.compact #panel-guide { max-height: 38%; }
+body.compact #meeting-kind { display: none; }
+.known { background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0 4px; }
+.known summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+.known ul { margin: 6px 0 2px; padding-left: 18px; font-size: 12px; line-height: 1.45; }
+.guide-topic.emergent { color: var(--accent); }

@@ -92,6 +92,7 @@ function registerHotkeys(hotkeys) {
   globalShortcut.unregisterAll();
   const actions = {
     answer: () => api('POST', '/api/answer', {}).catch(() => {}),
+    next_question: () => api('POST', '/api/next-question', {}).catch(() => {}),
     toggle_mode: () => api('POST', '/api/mode/toggle').catch(() => {}),
     toggle_window: toggleWindow,
   };

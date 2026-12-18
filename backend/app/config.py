@@ -38,6 +38,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "trigger_mode": "manual",          # manual | auto
     "hotkeys": {
         "answer": "CommandOrControl+Shift+Space",
+        "next_question": "CommandOrControl+Shift+J",   # discovery: próxima pregunta
         "toggle_mode": "CommandOrControl+Shift+M",
         "toggle_window": "CommandOrControl+Shift+H",
     },

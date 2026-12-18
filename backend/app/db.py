@@ -102,6 +102,12 @@ class Database:
             self._conn.execute("ALTER TABLE meetings ADD COLUMN agenda TEXT NOT NULL DEFAULT ''")
         if "instructions" not in cols("meetings"):  # órdenes para la IA específicas de esta reunión
             self._conn.execute("ALTER TABLE meetings ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
+        if "kind" not in cols("meetings"):  # standard | discovery (el usuario hace las preguntas)
+            self._conn.execute("ALTER TABLE meetings ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'")
+        if "questions" not in cols("meetings"):  # guía de preguntas del discovery (una por línea, '#' = tema)
+            self._conn.execute("ALTER TABLE meetings ADD COLUMN questions TEXT NOT NULL DEFAULT ''")
+        if "coverage" not in cols("meetings"):  # JSON: estado de cada pregunta de la guía durante la reunión
+            self._conn.execute("ALTER TABLE meetings ADD COLUMN coverage TEXT NOT NULL DEFAULT ''")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_meeting ON chunks(meeting_id)")
         # Reuniones que quedaron 'live' por un cierre inesperado
         self._conn.execute("UPDATE meetings SET status = 'done' WHERE status = 'live'")
@@ -191,16 +197,19 @@ class Database:
 
     # ----------------------------------------------------------------- meetings
     def create_meeting(self, client_id: int, title: str, status: str = "live", agenda: str = "",
-                       instructions: str = "") -> int:
+                       instructions: str = "", kind: str = "standard", questions: str = "") -> int:
         # started_at = momento de creación para las preparadas; se actualiza al iniciarlas
         return self.execute(
-            "INSERT INTO meetings(client_id, title, started_at, status, agenda, instructions) VALUES (?,?,?,?,?,?)",
-            (client_id, title, time.time(), status, agenda, instructions),
+            "INSERT INTO meetings(client_id, title, started_at, status, agenda, instructions, kind, questions)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (client_id, title, time.time(), status, agenda, instructions, kind, questions),
         )
 
     def update_meeting(self, meeting_id: int, title: str | None = None, agenda: str | None = None,
-                       instructions: str | None = None) -> None:
-        for column, value in (("title", title), ("agenda", agenda), ("instructions", instructions)):
+                       instructions: str | None = None, kind: str | None = None, questions: str | None = None,
+                       coverage: str | None = None) -> None:
+        for column, value in (("title", title), ("agenda", agenda), ("instructions", instructions),
+                              ("kind", kind), ("questions", questions), ("coverage", coverage)):
             if value is not None:
                 self.execute(f"UPDATE meetings SET {column} = ? WHERE id = ?", (value, meeting_id))
 

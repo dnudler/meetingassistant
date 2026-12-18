@@ -17,6 +17,7 @@ Micrófono (Yo) ────────────┘                         
 - **Disparo de respuestas**: *Manual* (por defecto, con atajo) o *Auto* (responde al detectar una pregunta de los demás).
 - **Overlay**: la ventana no aparece cuando compartís pantalla en Zoom/Teams/Meet, no tiene ícono en la barra de tareas (se muestra y oculta con `Ctrl+Shift+H`), puede quedar siempre visible y tiene un modo compacto. Las confirmaciones también son internas y quedan ocultas; el único diálogo visible al compartir es el selector de carpetas de Windows.
 - **Después de la reunión**: resumen, decisiones, próximos pasos y preguntas abiertas, guardados en el historial del cliente y usados como contexto en las reuniones siguientes.
+- **Reuniones de discovery** (cuando el que pregunta sos vos): armás una guía de preguntas (o la genera la IA a partir del objetivo, el cliente y sus documentos); durante la reunión la app marca qué preguntas ya respondieron y te sugiere **la próxima pregunta** —una repregunta si la respuesta quedó vaga, o la pendiente más importante—. El resumen final trae los hallazgos por pregunta y lo que quedó sin responder. Si llegás **sin contexto** (solo un título), la guía arranca con preguntas de orientación sin suponer qué significan los términos, y un panel **"Lo que sabemos hasta ahora"** va anotando quién es quién, qué es cada sistema, siglas y cifras (funciona también sin guía).
 - **Notas por cliente**: instrucciones fijas para la IA (tu rol, tono, qué no decir, glosario).
 
 ## Instalación
@@ -39,6 +40,7 @@ start.bat
 2. **Documentos generales** → elegí la carpeta con documentos que aplican a todos los clientes.
 3. **＋ Cliente** → nombre, carpeta de documentos, idioma y notas para la IA.
 4. *(Opcional)* En **Reuniones** → **＋ Preparar reunión**: título, objetivo y agenda (contexto), **instrucciones para la IA** (órdenes con prioridad sobre las del cliente: idioma, extensión, temas a evitar…; también se pueden cambiar durante la reunión) y archivos sueltos solo para esa reunión (la agenda que te mandaron, una propuesta…). Esos archivos tienen prioridad en la búsqueda y la IA orienta las respuestas al objetivo. Al terminar, el resumen indica qué puntos de la agenda se cubrieron.
+   - Si vas a ser vos quien pregunta, elegí **Tipo: Discovery**, escribí el objetivo y la **guía de preguntas** (una por línea, `# Tema` para agrupar) o tocá **✨ Generar con IA**. Para una reunión rápida, elegí *Discovery* en el desplegable de la pestaña Reunión.
 5. En la pestaña **Reunión**: elegí la reunión preparada (o *Reunión rápida*) e *Iniciar reunión*; también podés usar *Iniciar ahora* desde la reunión preparada. Cuando te pregunten algo, apretá el atajo (o usá modo Auto).
 
 ### Atajos globales (configurables)
@@ -46,8 +48,11 @@ start.bat
 | Atajo | Acción |
 |---|---|
 | `Ctrl+Shift+Space` | Responder ahora (lo último que te preguntaron) |
+| `Ctrl+Shift+J` | Discovery: sugerir la próxima pregunta |
 | `Ctrl+Shift+M` | Cambiar entre Manual y Auto |
 | `Ctrl+Shift+H` | Mostrar / ocultar la ventana |
+
+En discovery, el modo *Auto* sugiere la próxima pregunta cuando el cliente termina de hablar; en la guía podés tocar el círculo para marcar una pregunta a mano o **Preguntar** para que te sugiera cómo formularla, y escribir un tema en el campo de abajo + **Sugerir pregunta**.
 
 También podés escribir una pregunta en el campo de abajo, o tocar **Responder** al lado de cualquier frase de la transcripción. Sin reunión activa, el campo sirve para probar preguntas contra los documentos del cliente.
 

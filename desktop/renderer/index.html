@@ -57,6 +57,10 @@
         <div class="tab-panel" id="tab-live">
           <div class="live-bar">
             <select id="meeting-plan" title="Elegí una reunión preparada o hacé una reunión rápida"></select>
+            <select id="meeting-kind" title="Normal: te sugiere respuestas. Discovery: vos preguntás y te sugiere qué preguntar.">
+              <option value="standard">Normal (me preguntan)</option>
+              <option value="discovery">Discovery (yo pregunto)</option>
+            </select>
             <input id="meeting-title" placeholder="Título de la reunión (opcional)" />
             <div id="live-title" class="hidden"></div>
             <button class="primary" id="btn-start">● Iniciar reunión</button>
@@ -75,6 +79,10 @@
           <details id="live-agenda" class="hidden">
             <summary>Agenda e instrucciones para la IA <span id="live-instr-flag" class="badge planned hidden">con instrucciones</span></summary>
             <div class="sug-body" id="live-agenda-text"></div>
+            <div class="row live-instr discovery-only">
+              <textarea id="live-questions" rows="4" placeholder="Guía de preguntas: una por línea; '# Tema' para agrupar."></textarea>
+              <button id="btn-live-questions">Aplicar guía</button>
+            </div>
             <div class="row live-instr">
               <textarea id="live-instructions" rows="2" placeholder="Instrucciones para la IA en esta reunión (ej.: respondé en inglés, no menciones precios, máximo 2 oraciones)…"></textarea>
               <button id="btn-live-instr">Aplicar</button>
@@ -86,15 +94,26 @@
               <div class="panel-title">Transcripción <span id="live-status" class="muted small"></span></div>
               <div id="transcript" class="scroll"></div>
             </div>
-            <div class="panel" id="panel-suggestions">
-              <div class="panel-title">Respuestas sugeridas <span class="muted small" id="hotkey-hint"></span></div>
-              <div id="suggestions" class="scroll"></div>
+            <div class="right-col">
+              <div class="panel discovery-only" id="panel-guide">
+                <div class="panel-title">Guía de preguntas <span id="guide-progress" class="muted small"></span>
+                  <span class="grow"></span>
+                  <button class="icon-btn" id="btn-guide-refresh" title="Revisar ahora qué preguntas ya respondieron">↻</button>
+                  <button class="icon-btn" id="btn-guide-toggle" title="Mostrar/ocultar respondidas">◐</button>
+                </div>
+                <div id="guide" class="scroll"></div>
+              </div>
+              <div class="panel" id="panel-suggestions">
+                <div class="panel-title"><span id="suggestions-title">Respuestas sugeridas</span> <span class="muted small" id="hotkey-hint"></span></div>
+                <div id="suggestions" class="scroll"></div>
+              </div>
             </div>
           </div>
 
           <form id="ask-form" class="ask-bar">
             <input id="ask-input" placeholder="Escribí una pregunta (vacío = lo último que te preguntaron)" />
-            <button class="primary" type="submit">Responder ahora</button>
+            <button class="primary discovery-only" type="button" id="btn-next-q">Sugerir pregunta</button>
+            <button class="primary" type="submit" id="btn-answer">Responder ahora</button>
           </form>
         </div>
 
@@ -241,10 +260,11 @@
             <label>Modo por defecto
               <select name="trigger_mode">
                 <option value="manual">Manual (con atajo)</option>
-                <option value="auto">Automático (al detectar una pregunta)</option>
+                <option value="auto">Automático (al detectar una pregunta; en discovery, cuando el cliente termina de hablar)</option>
               </select>
             </label>
             <label>Atajo: responder ahora<input name="hotkey_answer" /></label>
+            <label>Atajo: sugerir próxima pregunta (discovery)<input name="hotkey_next_question" /></label>
             <label>Atajo: cambiar Manual/Auto<input name="hotkey_toggle_mode" /></label>
             <label>Atajo: mostrar/ocultar ventana<input name="hotkey_toggle_window" /></label>
             <p class="muted small">Formato Electron, p. ej. <span class="mono">CommandOrControl+Shift+Space</span>, <span class="mono">Alt+Q</span>.</p>
